@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { useZone } from '@/hooks/useZone'
-import { Calendar, Search, CheckCircle, Clock, XCircle, FileSpreadsheet, Download, RefreshCw, Users, Plus, Printer, LogOut, AlertCircle, Check, AlertTriangle, UserCheck, UserX, Edit2, FileText, ChevronDown, ChevronLeft, ChevronRight, QrCode } from 'lucide-react'
+import { Calendar, Search, CheckCircle, Clock, XCircle, FileSpreadsheet, Download, RefreshCw, Users, Plus, Printer, LogOut, AlertCircle, Check, AlertTriangle, UserCheck, UserX, Edit2, FileText, ChevronDown, ChevronLeft, ChevronRight, QrCode, Trash2 } from 'lucide-react'
 import CustomLoader from '@/components/CustomLoader'
 import { isHQGroup } from '@/config/zones'
 import { BackendAPI, unwrap } from '@/lib/api-client'
@@ -51,6 +51,11 @@ export default function AttendanceSection() {
   const [bulkEditEventName, setBulkEditEventName] = useState('')
   const [submittingEdit, setSubmittingEdit] = useState(false)
   const [bulkIsCustom, setBulkIsCustom] = useState(false)
+
+  // Delete State
+  const [recordToDelete, setRecordToDelete] = useState<(AttendanceRecord & { user_name: string }) | null>(null)
+  const [showDeleteDayModal, setShowDeleteDayModal] = useState(false)
+  const [submittingDelete, setSubmittingDelete] = useState(false)
 
   const themeColor = currentZone?.themeColor || '#9333EA'
   const isHQ = isHQGroup(currentZone?.id)
@@ -197,6 +202,61 @@ export default function AttendanceSection() {
     } catch (error) {
       console.error('Manual clock out error:', error)
       alert('Failed to clock out member.')
+    }
+  }
+
+  const confirmDeleteRecord = async () => {
+    if (!recordToDelete) return
+    setSubmittingDelete(true)
+    const targetId = recordToDelete.id
+    try {
+      // 1. Optimistic removal for 0ms instant UI update
+      setAttendanceRecords(prev => prev.filter(r => r.id !== targetId))
+      setAllRecords(prev => prev.filter(r => r.id !== targetId))
+
+      // 2. Delete on backend
+      try {
+        await BackendAPI.attendance.delete(targetId)
+      } catch {
+        await BackendAPI.generic.delete('attendance', targetId)
+      }
+      setRecordToDelete(null)
+    } catch (error) {
+      console.error('Delete attendance record error:', error)
+      alert('Failed to delete attendance record.')
+      await loadAttendance(true)
+    } finally {
+      setSubmittingDelete(false)
+    }
+  }
+
+  const confirmDeleteDayRecords = async () => {
+    if (filteredRecords.length === 0) return
+    setSubmittingDelete(true)
+    const recordsToDelete = [...filteredRecords]
+    const idsToDelete = new Set(recordsToDelete.map(r => r.id))
+    try {
+      // 1. Optimistic removal
+      setAttendanceRecords(prev => prev.filter(r => !idsToDelete.has(r.id)))
+      setAllRecords(prev => prev.filter(r => !idsToDelete.has(r.id)))
+
+      // 2. Delete in batches of 10
+      const batchSize = 10
+      for (let i = 0; i < recordsToDelete.length; i += batchSize) {
+        const batch = recordsToDelete.slice(i, i + batchSize)
+        await Promise.all(batch.map(r =>
+          BackendAPI.attendance.delete(r.id)
+            .catch(() => BackendAPI.generic.delete('attendance', r.id))
+            .catch(() => {})
+        ))
+      }
+      setShowDeleteDayModal(false)
+    } catch (error) {
+      console.error('Delete day attendance records error:', error)
+      alert('Failed to delete all records for this day.')
+      await loadAttendance(true)
+    } finally {
+      setSubmittingDelete(false)
     }
   }
 
@@ -523,6 +583,16 @@ export default function AttendanceSection() {
             >
               <Edit2 className="w-3.5 h-3.5" />
             </button>
+
+            <button
+              onClick={() => setShowDeleteDayModal(true)}
+              disabled={filteredRecords.length === 0}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 text-xs font-bold rounded-xl border border-slate-200 hover:border-rose-200 shadow-sm transition-all active:scale-95 disabled:opacity-40"
+              title={`Delete all ${filteredRecords.length} records for ${formattedDateLabel}`}
+            >
+              <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+              <span className="hidden sm:inline">Delete Day</span>
+            </button>
           </div>
         </div>
 
@@ -716,18 +786,27 @@ export default function AttendanceSection() {
 
                             {/* Footer: Event & Action */}
                             <div className="mt-3 flex items-center justify-between gap-2">
-                              <span className="text-xs text-slate-600 font-medium truncate max-w-[200px]">
+                              <span className="text-xs text-slate-600 font-medium truncate max-w-[170px]">
                                 {record.event_name || 'Rehearsal'}
                               </span>
-                              {isLive && (
+                              <div className="flex items-center gap-1.5 flex-shrink-0">
+                                {isLive && (
+                                  <button
+                                    onClick={() => handleManualClockOut(record.id)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-lg border border-slate-200 shadow-sm active:scale-95"
+                                  >
+                                    <LogOut className="w-3 h-3 text-slate-500" />
+                                    <span>Clock Out</span>
+                                  </button>
+                                )}
                                 <button
-                                  onClick={() => handleManualClockOut(record.id)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-lg border border-slate-200 shadow-sm active:scale-95"
+                                  onClick={() => setRecordToDelete(record)}
+                                  className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-slate-200 hover:border-rose-200 bg-white shadow-sm active:scale-95"
+                                  title="Delete clock-in record"
                                 >
-                                  <LogOut className="w-3 h-3 text-slate-500" />
-                                  <span>Clock Out</span>
+                                  <Trash2 className="w-3.5 h-3.5 text-rose-500" />
                                 </button>
-                              )}
+                              </div>
                             </div>
                           </div>
                         )
@@ -821,21 +900,30 @@ export default function AttendanceSection() {
 
                                 {/* Actions */}
                                 <td className="px-5 py-3.5 text-right print:hidden">
-                                  {isLive ? (
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    {isLive ? (
+                                      <button
+                                        onClick={() => handleManualClockOut(record.id)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-bold rounded-lg border border-slate-200 hover:border-slate-300 transition-all shadow-sm active:scale-95"
+                                        title="Manually Clock Out Member"
+                                      >
+                                        <LogOut className="w-3.5 h-3.5 text-slate-500" />
+                                        <span>Clock Out</span>
+                                      </button>
+                                    ) : (
+                                      <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400 mr-1">
+                                        <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                        Completed
+                                      </span>
+                                    )}
                                     <button
-                                      onClick={() => handleManualClockOut(record.id)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white hover:bg-slate-50 text-slate-700 hover:text-slate-900 text-xs font-bold rounded-lg border border-slate-200 hover:border-slate-300 transition-all shadow-sm active:scale-95"
-                                      title="Manually Clock Out Member"
+                                      onClick={() => setRecordToDelete(record)}
+                                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-transparent hover:border-rose-100 active:scale-95"
+                                      title="Delete clock-in record"
                                     >
-                                      <LogOut className="w-3.5 h-3.5 text-slate-500" />
-                                      <span>Clock Out</span>
+                                      <Trash2 className="w-4 h-4 text-slate-400 group-hover:text-rose-500 hover:text-rose-600" />
                                     </button>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-400">
-                                      <Check className="w-3.5 h-3.5 text-emerald-500" />
-                                      Completed
-                                    </span>
-                                  )}
+                                  </div>
                                 </td>
                               </tr>
                             )
@@ -1089,6 +1177,119 @@ export default function AttendanceSection() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ── Single Record Delete Confirmation Modal ── */}
+      {recordToDelete && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => !submittingDelete && setRecordToDelete(null)} />
+
+          <div className="relative bg-white rounded-[2rem] shadow-2xl max-w-sm w-full p-6 border border-slate-100 animate-in fade-in zoom-in duration-200">
+            <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-600 mb-4 mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="text-lg font-black text-slate-900 text-center tracking-tight">Delete Clock-In Record</h3>
+            <p className="text-xs text-slate-500 text-center mt-2 font-medium">
+              Are you sure you want to delete the attendance record for{' '}
+              <strong className="text-slate-900 font-bold">{recordToDelete.user_name || 'this member'}</strong>?
+            </p>
+
+            <div className="bg-slate-50 rounded-xl p-3 my-4 border border-slate-100 text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Event:</span>
+                <span className="font-bold text-slate-700">{recordToDelete.event_name || 'Rehearsal'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Clock In:</span>
+                <span className="font-bold text-slate-700">
+                  {recordToDelete.check_in_time ? new Date(recordToDelete.check_in_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={submittingDelete}
+                onClick={() => setRecordToDelete(null)}
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold text-xs transition-all active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submittingDelete}
+                onClick={confirmDeleteRecord}
+                className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black text-xs shadow-lg shadow-rose-600/20 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {submittingDelete ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Record</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Delete Day Records Modal ── */}
+      {showDeleteDayModal && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={() => !submittingDelete && setShowDeleteDayModal(false)} />
+
+          <div className="relative bg-white rounded-[2rem] shadow-2xl max-w-sm w-full p-6 border border-slate-100 animate-in fade-in zoom-in duration-200">
+            <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-600 mb-4 mx-auto">
+              <Trash2 className="w-6 h-6" />
+            </div>
+
+            <h3 className="text-lg font-black text-slate-900 text-center tracking-tight">Delete All Records For This Day</h3>
+            <p className="text-xs text-slate-500 text-center mt-2 font-medium">
+              This will permanently delete all <strong className="text-slate-900 font-bold">{filteredRecords.length} records</strong> for{' '}
+              <strong className="text-slate-900 font-bold">{formattedDateLabel}</strong>.
+            </p>
+
+            <div className="p-3 my-4 bg-amber-50 rounded-xl border border-amber-200/60 text-xs text-amber-800">
+              <p className="font-semibold text-center">⚠️ This action cannot be undone.</p>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={submittingDelete}
+                onClick={() => setShowDeleteDayModal(false)}
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl font-bold text-xs transition-all active:scale-95"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submittingDelete || filteredRecords.length === 0}
+                onClick={confirmDeleteDayRecords}
+                className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-black text-xs shadow-lg shadow-rose-600/20 transition-all active:scale-95 disabled:opacity-50 flex items-center justify-center gap-1.5"
+              >
+                {submittingDelete ? (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Deleting Day...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Clear Day</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

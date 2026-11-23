@@ -80,6 +80,7 @@ export default function EditSongModal({
   const [songDrummer, setSongDrummer] = useState('');
   const [songSolfas, setSongSolfas] = useState('');
   const [songNotation, setSongNotation] = useState('');
+  const [conductorDocUrl, setConductorDocUrl] = useState('');
   const [songAudioFile, setSongAudioFile] = useState('');
   const [audioFile, setAudioFile] = useState<MediaFile | null>(null);
   const [songImageUrl, setSongImageUrl] = useState('');
@@ -388,6 +389,8 @@ export default function EditSongModal({
       setSongImageUrl(fixedUrl);
     } else if (selectingPart === 'comment-audio') {
       setCoordinatorAudioUrl(fixedUrl);
+    } else if (selectingPart === 'conductorDoc') {
+      setConductorDocUrl(fixedUrl);
     } else if (selectingPart) {
       setAudioUrls(prev => ({ ...prev, [selectingPart]: fixedUrl }));
     } else {
@@ -497,6 +500,7 @@ export default function EditSongModal({
         const solfasVal = s.solfas || s.conductorGuide || s.solfa || '';
         setSongSolfas(solfasVal);
         setSongNotation(s.notation || '');
+        setConductorDocUrl(s.conductorDocUrl || s.audioUrls?._conductorDocUrl || '');
         try {
           let rawComments: any = s.comments;
           if (typeof rawComments === 'string') {
@@ -620,6 +624,7 @@ export default function EditSongModal({
       setSongDrummer('');
       setSongSolfas('');
       setSongNotation('');
+      setConductorDocUrl('');
       setSongAudioFile('');
       setSongImageUrl('');
       setAudioFile(null);
@@ -680,6 +685,7 @@ export default function EditSongModal({
       solfas: songSolfas,
       solfa: songSolfas,
       conductorGuide: songSolfas,
+      conductorDocUrl: conductorDocUrl.trim(),
       notation: songNotation,
       rehearsalCount: rehearsalCount,
       comments: finalComments,
@@ -690,6 +696,7 @@ export default function EditSongModal({
         ...audioUrls,
         _categories: songCategories,
         _customParts: customParts,
+        _conductorDocUrl: conductorDocUrl.trim(),
       },
       customParts: customParts,
       imageUrl: songImageUrl,
@@ -825,6 +832,9 @@ export default function EditSongModal({
                     setSongSolfas={setSongSolfas}
                     songNotation={songNotation}
                     setSongNotation={setSongNotation}
+                    conductorDocUrl={conductorDocUrl}
+                    setConductorDocUrl={setConductorDocUrl}
+                    onPickDocument={() => handleOpenMediaSelectorForPart('conductorDoc')}
                     handleCreateHistory={handleCreateHistory}
                     historyButtonClasses={historyButtonClasses}
                     songId={song?.id ? String(song.id) : undefined}
@@ -863,8 +873,20 @@ export default function EditSongModal({
         isOpen={showMediaManager}
         onClose={() => setShowMediaManager(false)}
         onFileSelect={handleMediaFileSelect}
-        allowedTypes={selectingPart === 'image' ? ['image'] : ['audio']}
-        title={selectingPart === 'image' ? 'Select Song Artwork' : 'Select Audio File'}
+        allowedTypes={
+          selectingPart === 'image'
+            ? ['image']
+            : selectingPart === 'conductorDoc'
+            ? ['document']
+            : ['audio']
+        }
+        title={
+          selectingPart === 'image'
+            ? 'Select Song Artwork'
+            : selectingPart === 'conductorDoc'
+            ? "Select or Upload Conductor's Guide Document"
+            : 'Select Audio File'
+        }
       />
 
       <EditSongHistoryModals

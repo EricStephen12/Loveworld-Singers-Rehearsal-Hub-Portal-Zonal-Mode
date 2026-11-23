@@ -231,6 +231,7 @@ export interface PraiseNightSong {
   solfas?: string;
   solfa?: string;
   conductorGuide?: string;
+  conductorDocUrl?: string;
   notation?: string;
   rehearsalCount?: number; // Manual rehearsal count
   audioFile?: string;

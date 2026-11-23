@@ -76,6 +76,7 @@ export default function CloneFromMasterModal({
       tempo: masterSong.tempo || '',
       lyrics: masterSong.lyrics || '',
       solfas: (masterSong as any).solfas || (masterSong as any).conductorGuide || masterSong.solfa || '',
+      conductorDocUrl: masterSong.conductorDocUrl || masterSong.audioUrls?._conductorDocUrl || '',
       leadKeyboardist: masterSong.leadKeyboardist || '',
       leadGuitarist: (masterSong as any).leadGuitarist || '',
       bassGuitarist: masterSong.bassGuitarist || '',

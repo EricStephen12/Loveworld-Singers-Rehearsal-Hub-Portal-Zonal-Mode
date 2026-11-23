@@ -67,7 +67,11 @@ export const SongDetailTabsContent: React.FC<SongDetailTabsContentProps> = ({
         <SongSolfas 
           isFullscreen={false}
           onToggleFullscreen={toggleFullscreenSolfas}
-          solfas={displayedSongData?.solfas}
+          title={displayedSongData?.title}
+          solfas={displayedSongData?.solfas || displayedSongData?.conductorGuide || displayedSongData?.solfa}
+          conductorDocUrl={displayedSongData?.conductorDocUrl || (displayedSongData?.audioUrls as any)?._conductorDocUrl}
+          song={displayedSongData}
+          zoneColor={zoneColor}
         />
       )}
 

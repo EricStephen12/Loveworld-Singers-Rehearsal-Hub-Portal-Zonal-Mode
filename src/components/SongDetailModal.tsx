@@ -604,8 +604,11 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
             <SongSolfas 
               isFullscreen={true}
               onToggleFullscreen={toggleFullscreenSolfas}
-              solfas={currentSongData?.solfas}
-              title={currentSongData?.title}
+              solfas={displayedSongData?.solfas || displayedSongData?.conductorGuide || currentSongData?.solfas}
+              conductorDocUrl={displayedSongData?.conductorDocUrl || (displayedSongData?.audioUrls as any)?._conductorDocUrl || currentSongData?.conductorDocUrl}
+              song={displayedSongData || currentSongData}
+              title={displayedSongData?.title || currentSongData?.title}
+              zoneColor={zoneColor}
             />
           ) : (
             <>

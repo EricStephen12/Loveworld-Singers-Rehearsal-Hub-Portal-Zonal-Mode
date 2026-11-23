@@ -97,6 +97,7 @@ export function MasterEditSongModal({
     category: song?.category || '',
     lyrics: htmlToMarkdown(song?.lyrics || ''),
     solfa: htmlToMarkdown(song?.solfa || ''),
+    conductorDocUrl: song?.conductorDocUrl || song?.audioUrls?._conductorDocUrl || '',
     history: htmlToMarkdown(song?.history || ''),
     imageUrl: song?.imageUrl || '',
     isHQOnly: song?.isHQOnly || false,
@@ -148,6 +149,7 @@ export function MasterEditSongModal({
           category: song.category || '',
           lyrics: htmlToMarkdown(song.lyrics || ''),
           solfa: htmlToMarkdown(song.solfa || ''),
+          conductorDocUrl: song.conductorDocUrl || song.audioUrls?._conductorDocUrl || '',
           history: htmlToMarkdown(song.history || ''),
           imageUrl: song.imageUrl || '',
           isHQOnly: song.isHQOnly || false,
@@ -181,6 +183,7 @@ export function MasterEditSongModal({
           category: '',
           lyrics: '',
           solfa: '',
+          conductorDocUrl: '',
           history: '',
           imageUrl: '',
           isHQOnly: false,
@@ -216,6 +219,10 @@ export function MasterEditSongModal({
   const handleMediaFileSelect = (file: { id: string; name: string; url: string; type: string }) => {
     if (selectingPart === 'image' && file.type === 'image') {
       handleInputChange('imageUrl', file.url);
+      setShowMediaSelector(false);
+      setSelectingPart(null);
+    } else if (selectingPart === 'conductorDoc') {
+      handleInputChange('conductorDocUrl', file.url);
       setShowMediaSelector(false);
       setSelectingPart(null);
     } else if (selectingPart && file.type === 'audio') {
@@ -267,6 +274,9 @@ export function MasterEditSongModal({
       Object.entries(audioUrls).forEach(([key, value]) => {
         if (value) allAudioUrls[key] = value;
       });
+      if (formData.conductorDocUrl.trim()) {
+        allAudioUrls._conductorDocUrl = formData.conductorDocUrl.trim();
+      }
 
       const songData: Partial<MasterSong> = {
         title: formData.title.trim(),
@@ -281,6 +291,7 @@ export function MasterEditSongModal({
         category: formData.category.trim(),
         lyrics: markdownToHtml(formData.lyrics),
         solfa: markdownToHtml(formData.solfa),
+        conductorDocUrl: formData.conductorDocUrl.trim(),
         history: markdownToHtml(formData.history),
         audioUrls: allAudioUrls,
         audioFile: audioUrls.full,
@@ -726,6 +737,33 @@ export function MasterEditSongModal({
           <div className="space-y-2 border-t border-slate-100 pt-5">
             <div className="flex items-center justify-between">
               <label className="block text-sm font-semibold text-slate-700 uppercase tracking-wide">Conductor's Guide Notation</label>
+              <button
+                type="button"
+                onClick={() => handleOpenMediaSelector('conductorDoc')}
+                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md transition-colors"
+              >
+                <Upload size={13} />
+                Import / Pick Doc
+              </button>
+            </div>
+            <div className="relative flex items-center mb-2">
+              <input
+                type="url"
+                value={formData.conductorDocUrl}
+                onChange={(e) => handleInputChange('conductorDocUrl', e.target.value)}
+                placeholder="Paste doc URL (Google Doc, PDF, Drive) or click Import..."
+                className="w-full px-3 py-2 pr-8 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+              {formData.conductorDocUrl && (
+                <button
+                  type="button"
+                  onClick={() => handleInputChange('conductorDocUrl', '')}
+                  className="absolute right-2 p-1 text-slate-400 hover:text-slate-600 rounded-full"
+                  title="Clear document link"
+                >
+                  <X size={15} />
+                </button>
+              )}
             </div>
             <textarea
               value={formData.solfa}
@@ -793,8 +831,22 @@ export function MasterEditSongModal({
           setSelectingPart(null);
         }}
         onFileSelect={handleMediaFileSelect}
-        allowedTypes={selectingPart === 'image' ? ['image'] : ['audio']}
-        title={selectingPart === 'image' ? 'Select Song Artwork' : (selectingPart ? `Select ${DEFAULT_AUDIO_PARTS.find(p => p.key === selectingPart)?.label || selectingPart} File` : 'Select Media File')}
+        allowedTypes={
+          selectingPart === 'image'
+            ? ['image']
+            : selectingPart === 'conductorDoc'
+            ? ['document']
+            : ['audio']
+        }
+        title={
+          selectingPart === 'image'
+            ? 'Select Song Artwork'
+            : selectingPart === 'conductorDoc'
+            ? "Select or Upload Conductor's Guide Document"
+            : selectingPart
+            ? `Select ${DEFAULT_AUDIO_PARTS.find(p => p.key === selectingPart)?.label || selectingPart} File`
+            : 'Select Media File'
+        }
       />
     </>
   );

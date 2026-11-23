@@ -151,29 +151,7 @@ export default function RehearsalsPage() {
         gradient: 'from-slate-600 via-gray-600 to-zinc-600',
         iconBg: 'bg-slate-100',
         iconColor: 'text-slate-600'
-      },
-      {
-        id: 'subgroups',
-        title: 'Sub-Groups',
-        description: 'Access your church choir or campus fellowship rehearsal hub',
-        icon: Users,
-        href: memberSubGroups.length > 0 
-          ? '/pages/subgroups' 
-          : '/pages/profile?tab=subgroups',
-        gradient: 'from-orange-600 via-amber-600 to-yellow-600',
-        iconBg: 'bg-orange-100',
-        iconColor: 'text-orange-600'
-      },
-      ...(isSubGroupCoordinator ? [{
-        id: 'subgroup-admin',
-        title: 'Subgroup Admin',
-        description: 'Manage your subgroup songs, members, and rehearsals',
-        icon: Shield,
-        href: '/subgroup-admin',
-        gradient: 'from-indigo-600 via-violet-600 to-purple-600',
-        iconBg: 'bg-indigo-100',
-        iconColor: 'text-indigo-600'
-      }] : [])
+      }
     ];
 
     const isHQ = currentZone ? isHQGroup(currentZone.id) : false;

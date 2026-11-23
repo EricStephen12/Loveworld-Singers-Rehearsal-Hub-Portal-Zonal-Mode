@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Music, Play, Pause, Key, Clock, Mic, ChevronDown, ChevronUp, BookOpen } from 'lucide-react';
+import { X, Music, Play, Pause, Key, Clock, Mic, ChevronDown, ChevronUp, BookOpen, FileText, Eye, ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { MasterSong } from '@/types/master-library';
 import { useZone } from '@/hooks/useZone';
@@ -10,6 +10,7 @@ import { useAudio } from '@/contexts/AudioContext';
 import CustomLoader from '@/components/CustomLoader';
 
 import { decodeHtmlEntities } from '@/utils/lyrics-utils';
+import { getConductorDocUrl, getEmbeddableDocPreviewUrl } from '@/utils/conductor-doc-preview';
 
 interface MasterSongDetailSheetProps {
   song: MasterSong;
@@ -66,6 +67,8 @@ export function MasterSongDetailSheet({
   const isHQ = currentZone ? isHQGroup(currentZone.id) : true;
   const [activeTab, setActiveTab] = useState<'lyrics' | 'solfas' | 'history'>('lyrics');
   const [isNavigating, setIsNavigating] = useState(false);
+  const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
+  const conductorDocUrl = getConductorDocUrl(currentSongData);
 
   // Only use Full Mix audio in the detail sheet - other parts are for AudioLab
 
@@ -408,6 +411,32 @@ export function MasterSongDetailSheet({
               </div>
             )}
 
+            {activeTab === 'solfas' && conductorDocUrl && (
+              <div className="mb-4 p-4 rounded-2xl border border-purple-200 bg-purple-50/80 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-purple-600 flex items-center justify-center shrink-0 text-white shadow-sm">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h4 className="text-sm font-bold text-slate-900 truncate">
+                      Conductor&apos;s Guide Document
+                    </h4>
+                    <p className="text-xs text-slate-500 truncate">
+                      Tap to open in-app web preview
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsDocPreviewOpen(true)}
+                  className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  Preview Doc
+                </button>
+              </div>
+            )}
+
             {activeTab === 'solfas' && currentSongData.solfa && (
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-4 overflow-hidden">
                 <style>{`
@@ -458,7 +487,7 @@ export function MasterSongDetailSheet({
                </div>
             )}
             
-            {activeTab === 'solfas' && !currentSongData.solfa && (
+            {activeTab === 'solfas' && !currentSongData.solfa && !conductorDocUrl && (
                <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center">
                   <Music className="w-12 h-12 text-slate-200 mx-auto mb-3" />
                   <p className="text-slate-500 font-medium">No conductor's guide available.</p>
@@ -498,6 +527,47 @@ export function MasterSongDetailSheet({
           </div>
         )}
       </div>
+
+      {isDocPreviewOpen && conductorDocUrl && (
+        <div className="fixed inset-0 z-[1200] bg-black/70 backdrop-blur-sm flex flex-col">
+          <div className="flex items-center justify-between px-4 py-3 bg-slate-900 text-white border-b border-slate-800 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <FileText className="w-4 h-4 text-purple-400 shrink-0" />
+              <span className="text-sm font-semibold truncate">
+                {currentSongData.title ? `${currentSongData.title} — Conductor's Guide` : "Conductor's Guide Document"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={conductorDocUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+                title="Open document in new tab"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open</span>
+              </a>
+              <button
+                type="button"
+                onClick={() => setIsDocPreviewOpen(false)}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+                aria-label="Close document preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 bg-slate-100 w-full h-full">
+            <iframe
+              src={getEmbeddableDocPreviewUrl(conductorDocUrl)}
+              title="Conductor's Guide Document Preview"
+              className="w-full h-full border-0"
+              allow="autoplay"
+            />
+          </div>
+        </div>
+      )}
     </>
   );
 }

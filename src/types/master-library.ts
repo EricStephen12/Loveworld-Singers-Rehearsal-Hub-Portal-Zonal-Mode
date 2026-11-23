@@ -3,6 +3,7 @@ export interface MasterSong {
   title: string;
   lyrics?: string;
   solfa?: string;
+  conductorDocUrl?: string;
   history?: string;
   key?: string;
   tempo?: string;
