@@ -88,6 +88,7 @@ export interface Member {
   canAccessMedia?: boolean;
   canSubmitSong?: boolean;
   canAccessGroups?: boolean;
+  adminScreens?: string[];
   isPlaceholder?: boolean;
 }
 
@@ -199,6 +200,13 @@ function shapeMemberRecord(m: any, defaultZoneId?: string, defaultZoneName?: str
     canAccessMedia: Boolean(m.canAccessMedia ?? userObj.canAccessMedia),
     canSubmitSong: Boolean(m.canSubmitSong ?? userObj.canSubmitSong ?? true),
     canAccessGroups: Boolean(m.canAccessGroups ?? userObj.canAccessGroups ?? true),
+    adminScreens: Array.isArray(m.adminScreens)
+      ? m.adminScreens
+      : (Array.isArray(m.admin_screens)
+        ? m.admin_screens
+        : (Array.isArray(userObj.adminScreens)
+          ? userObj.adminScreens
+          : (Array.isArray(userObj.admin_screens) ? userObj.admin_screens : []))),
   };
 }
 
@@ -2049,6 +2057,93 @@ function MemberProfileModal({
                   onToggle={() => togglePass('has_hq_access', !member.has_hq_access, 'Global HQ Access')}
                 />
               )}
+
+              {/* Granular Admin Screen Access */}
+              <div className="pt-4 mt-4 border-t border-slate-200/80">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold text-slate-900 uppercase tracking-wider">
+                      Admin Screen Access
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Restrict admin panel access to only the selected screens
+                    </p>
+                  </div>
+                  {Array.isArray(member.adminScreens) && member.adminScreens.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await BackendAPI.profiles.update(member.id, { adminScreens: [], admin_screens: [] });
+                          onMemberUpdate({ ...member, adminScreens: [] });
+                          showToast('Cleared restricted admin screens', 'success');
+                        } catch {
+                          showToast('Failed to update admin screens', 'error');
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100"
+                    >
+                      Clear ({member.adminScreens.length})
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 mt-3">
+                  {[
+                    { id: 'master_library', label: 'Master Library' },
+                    { id: 'media', label: 'Media' },
+                    { id: 'programs', label: 'Programs / Pages' },
+                    { id: 'attendance', label: 'Attendance' },
+                    { id: 'schedule', label: 'Schedule' },
+                    { id: 'submitted_songs', label: 'Submitted Songs' },
+                    { id: 'members', label: 'Members' },
+                    { id: 'notifications', label: 'Broadcasts' },
+                    { id: 'churches', label: 'Churches' },
+                    { id: 'geofence', label: 'Geofence' },
+                  ].map((scr) => {
+                    const currentScreens = Array.isArray(member.adminScreens) ? member.adminScreens : [];
+                    const isChecked = currentScreens.includes(scr.id);
+                    return (
+                      <button
+                        key={scr.id}
+                        type="button"
+                        onClick={async () => {
+                          const nextScreens = isChecked
+                            ? currentScreens.filter((s) => s !== scr.id)
+                            : [...currentScreens, scr.id];
+                          try {
+                            await BackendAPI.profiles.update(member.id, {
+                              adminScreens: nextScreens,
+                              admin_screens: nextScreens,
+                            });
+                            onMemberUpdate({ ...member, adminScreens: nextScreens });
+                            showToast(
+                              `${scr.label} screen access ${!isChecked ? 'enabled' : 'removed'}`,
+                              'success'
+                            );
+                          } catch {
+                            showToast('Failed to update admin screen access', 'error');
+                          }
+                        }}
+                        className={`p-2.5 rounded-xl border text-left text-xs font-bold flex items-center justify-between transition-all ${
+                          isChecked
+                            ? 'bg-purple-50 border-purple-300 text-purple-800 shadow-sm'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="truncate pr-1">{scr.label}</span>
+                        <span
+                          className={`w-4 h-4 rounded-md flex items-center justify-center flex-shrink-0 ${
+                            isChecked ? 'bg-purple-600 text-white' : 'border border-slate-300 bg-slate-50'
+                          }`}
+                        >
+                          {isChecked && <Check className="w-3 h-3" />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
         </div>

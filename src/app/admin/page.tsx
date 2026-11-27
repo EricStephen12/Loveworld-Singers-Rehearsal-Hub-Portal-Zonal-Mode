@@ -90,14 +90,58 @@ function AdminContent() {
   const userEmail = profile?.email?.toLowerCase() || '';
   const isHQAdmin = Boolean(checkIsHQAdmin(profile));
 
-  const isJoyKures = userEmail === 'joykures@gmail.com';
-  const isUsman = userEmail === 'usmanrazaqj@gmail.com';
-  const isRestrictedAdmin = isJoyKures || isUsman;
-  
-  const allowedSections = isJoyKures ? ['Pages'] : isUsman ? ['Master Library'] : null;
+  const rawAdminScreens: string[] = useMemo(() => {
+    const pScreens = (profile as any)?.adminScreens || (profile as any)?.admin_screens;
+    const uScreens = (user as any)?.adminScreens || (user as any)?.admin_screens;
+    if (Array.isArray(pScreens) && pScreens.length > 0) return pScreens;
+    if (Array.isArray(uScreens) && uScreens.length > 0) return uScreens;
+    return [];
+  }, [profile, user]);
+
+  const allowedSections = useMemo(() => {
+    if (!rawAdminScreens || rawAdminScreens.length === 0) return null;
+    const mapped = new Set<string>();
+    for (const s of rawAdminScreens) {
+      const key = String(s).trim().toLowerCase();
+      if (key === 'programs' || key === 'praise_night' || key === 'pages') mapped.add('Pages');
+      else if (key === 'master_library' || key === 'master library') mapped.add('Master Library');
+      else if (key === 'media' || key === 'media_library') mapped.add('Media');
+      else if (key === 'attendance') mapped.add('Attendance');
+      else if (key === 'schedule' || key === 'schedule manager' || key === 'calendar') {
+        mapped.add('Schedule Manager');
+        mapped.add('Calendar');
+      } else if (key === 'submitted_songs' || key === 'submitted songs') mapped.add('Submitted Songs');
+      else if (key === 'members') mapped.add('Members');
+      else if (key === 'notifications' || key === 'broadcast announcements') {
+        mapped.add('Broadcast Announcements');
+        mapped.add('Notifications');
+      } else if (key === 'churches' || key === 'churches & subgroups' || key === 'sub-groups') {
+        mapped.add('Churches & Subgroups');
+        mapped.add('Sub-Groups');
+      } else if (key === 'geofence' || key === 'geofence config' || key === 'geofence & venue clock-in') {
+        mapped.add('Geofence & Venue Clock-in');
+        mapped.add('Geofence Config');
+      } else if (key === 'categories') mapped.add('Categories');
+      else if (key === 'support_chat' || key === 'support chat') mapped.add('Support Chat');
+      else mapped.add(String(s));
+    }
+    return Array.from(mapped);
+  }, [rawAdminScreens]);
+
+  const isRestrictedAdmin = Boolean(allowedSections && allowedSections.length > 0);
 
   // UI state
-  const [activeSection, setActiveSection] = useState(isJoyKures ? 'Pages' : isUsman ? 'Master Library' : 'Dashboard');
+  const [activeSection, setActiveSection] = useState(() =>
+    allowedSections && allowedSections.length > 0 ? allowedSections[0] : 'Dashboard'
+  );
+
+  useEffect(() => {
+    if (isRestrictedAdmin && allowedSections && allowedSections.length > 0) {
+      if (!allowedSections.includes(activeSection)) {
+        setActiveSection(allowedSections[0]);
+      }
+    }
+  }, [isRestrictedAdmin, allowedSections, activeSection]);
   const [selectedPage, setSelectedPage] = useState<PraiseNight | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -2051,7 +2095,9 @@ function AdminContent() {
           )}
           {activeSection === 'Members' && canSeeSection('Members') && <MembersSection />}
           {activeSection === 'Media' && canSeeSection('Media') && <MediaSection />}
-          {activeSection === 'Master Library' && canSeeSection('Master Library') && <MasterLibrarySection isHQAdmin={isHQAdmin} />}
+          {activeSection === 'Master Library' && canSeeSection('Master Library') && (
+            <MasterLibrarySection isHQAdmin={isHQAdmin || Boolean(allowedSections?.includes('Master Library'))} />
+          )}
           {(activeSection === 'Sub-Groups' || activeSection === 'Churches & Subgroups') && canSeeSection(activeSection) && <SubGroupsSection addToast={addToast} />}
           {activeSection === 'Calendar' && canSeeSection('Calendar') && <CalendarSection />}
           {(activeSection === 'Notifications' || activeSection === 'Broadcast Announcements') && canSeeSection(activeSection) && <SimpleNotificationsSection />}

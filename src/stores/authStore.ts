@@ -172,7 +172,10 @@ export function parseUserProfile(rawInput: any): UserProfile | null {
   const firstName = d.first_name || d.firstName || ''
   const lastName = d.last_name || d.lastName || ''
   const role = (d.role || 'member').toLowerCase()
-  const isCoordinator = ['zone_admin', 'coordinator', 'admin', 'hq_admin', 'boss', 'zone_coordinator'].includes(role)
+  const adminScreens: string[] = Array.isArray(d.adminScreens)
+    ? d.adminScreens
+    : (Array.isArray(d.admin_screens) ? d.admin_screens : [])
+  const isCoordinator = ['zone_admin', 'coordinator', 'admin', 'hq_admin', 'boss', 'zone_coordinator'].includes(role) || adminScreens.length > 0
 
   // Extract canonical membership details if present (from API /auth/me or /auth/login)
   const rawMemberships = Array.isArray(d.memberships) ? d.memberships : (Array.isArray(rawInput.memberships) ? rawInput.memberships : [])
@@ -222,6 +225,8 @@ export function parseUserProfile(rawInput: any): UserProfile | null {
     canAccessArchive: !!(d.can_access_archive || d.canAccessArchive || d.canSeeArchive),
     can_access_pre_rehearsal: !!(d.can_access_pre_rehearsal || d.canAccessPreRehearsal),
     canAccessPreRehearsal: !!(d.can_access_pre_rehearsal || d.canAccessPreRehearsal),
+    adminScreens,
+    admin_screens: adminScreens,
     isZoneCoordinator: isCoordinator,
     is_zone_coordinator: isCoordinator,
   }

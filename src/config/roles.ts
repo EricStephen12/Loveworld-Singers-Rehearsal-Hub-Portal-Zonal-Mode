@@ -284,6 +284,10 @@ export function shouldShowAdminButton(
   if (isHQAdmin(profile)) {
     return true;
   }
+  const adminScreens = (profile as any)?.adminScreens || (profile as any)?.admin_screens;
+  if (Array.isArray(adminScreens) && adminScreens.length > 0) {
+    return true;
+  }
 
   if (currentRole && (
     currentRole === 'boss' ||

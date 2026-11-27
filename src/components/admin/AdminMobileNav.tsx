@@ -91,6 +91,9 @@ const AdminMobileNav = React.memo(({
                 onClick={() => {
                   if (item.section === 'menu') {
                     onMenuOpen();
+                  } else if (isRestrictedAdmin && allowedSections && !allowedSections.includes(item.section)) {
+                    const matched = allowedSections.find(s => getSectionNavItem(s) === item.section);
+                    setActiveSection(matched || allowedSections[0]);
                   } else {
                     setActiveSection(item.section);
                   }
