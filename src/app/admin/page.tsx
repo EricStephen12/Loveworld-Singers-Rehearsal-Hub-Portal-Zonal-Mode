@@ -19,6 +19,8 @@ import { ToastContainer, Toast } from '../../components/Toast';
 import ZoneSwitcher from '@/components/ZoneSwitcher';
 import { isHQAdmin as checkIsHQAdmin } from '@/config/roles';
 import { getRoleTerminology, getFullRoleName, getZoneTheme } from '@/utils/zone-theme';
+import { extractAdminScreens, mapAdminScreensToSections, canSeeAdminSection } from '@/utils/admin-section-access';
+import { dispatchAdminToastActivity } from '@/utils/admin-toast-helpers';
 import { AdminThemeProvider } from '../../components/admin/AdminThemeProvider';
 import { useLiveSongStore } from '@/stores/liveSongStore';
 import { clearCache } from '@/lib/screen-cache';
@@ -90,44 +92,8 @@ function AdminContent() {
   const userEmail = profile?.email?.toLowerCase() || '';
   const isHQAdmin = Boolean(checkIsHQAdmin(profile));
 
-  const rawAdminScreens: string[] = useMemo(() => {
-    const pScreens = (profile as any)?.adminScreens || (profile as any)?.admin_screens;
-    const uScreens = (user as any)?.adminScreens || (user as any)?.admin_screens;
-    if (Array.isArray(pScreens) && pScreens.length > 0) return pScreens;
-    if (Array.isArray(uScreens) && uScreens.length > 0) return uScreens;
-    return [];
-  }, [profile, user]);
-
-  const allowedSections = useMemo(() => {
-    if (!rawAdminScreens || rawAdminScreens.length === 0) return null;
-    const mapped = new Set<string>();
-    for (const s of rawAdminScreens) {
-      const key = String(s).trim().toLowerCase();
-      if (key === 'programs' || key === 'praise_night' || key === 'pages') mapped.add('Pages');
-      else if (key === 'master_library' || key === 'master library') mapped.add('Master Library');
-      else if (key === 'media' || key === 'media_library') mapped.add('Media');
-      else if (key === 'attendance') mapped.add('Attendance');
-      else if (key === 'schedule' || key === 'schedule manager' || key === 'calendar') {
-        mapped.add('Schedule Manager');
-        mapped.add('Calendar');
-      } else if (key === 'submitted_songs' || key === 'submitted songs') mapped.add('Submitted Songs');
-      else if (key === 'members') mapped.add('Members');
-      else if (key === 'notifications' || key === 'broadcast announcements') {
-        mapped.add('Broadcast Announcements');
-        mapped.add('Notifications');
-      } else if (key === 'churches' || key === 'churches & subgroups' || key === 'sub-groups') {
-        mapped.add('Churches & Subgroups');
-        mapped.add('Sub-Groups');
-      } else if (key === 'geofence' || key === 'geofence config' || key === 'geofence & venue clock-in') {
-        mapped.add('Geofence & Venue Clock-in');
-        mapped.add('Geofence Config');
-      } else if (key === 'categories') mapped.add('Categories');
-      else if (key === 'support_chat' || key === 'support chat') mapped.add('Support Chat');
-      else mapped.add(String(s));
-    }
-    return Array.from(mapped);
-  }, [rawAdminScreens]);
-
+  const rawAdminScreens = useMemo(() => extractAdminScreens(profile, user), [profile, user]);
+  const allowedSections = useMemo(() => mapAdminScreensToSections(rawAdminScreens), [rawAdminScreens]);
   const isRestrictedAdmin = Boolean(allowedSections && allowedSections.length > 0);
 
   // UI state
@@ -470,23 +436,11 @@ function AdminContent() {
       return
     }
 
-    // Blocklist - users who should never have admin access even if they're coordinators
-    const BLOCKED_ADMIN_EMAILS = [
-      'lliamzelvin@gmail.com'
-    ]
-
-    const isBlocked = Boolean(profile?.email && BLOCKED_ADMIN_EMAILS.includes(profile.email.toLowerCase()))
-
-    if (isBlocked) {
-      router.push('/home')
-      return
-    }
-
     const isHQAdminCheck = Boolean(checkIsHQAdmin(profile));
 
     // Give a small delay to ensure zone role is properly loaded from cache
     const checkAccess = () => {
-      if (!isZoneCoordinator && !isHQAdminCheck) {
+      if (!isZoneCoordinator && !isHQAdminCheck && !isRestrictedAdmin) {
         router.push('/home')
         return
       }
@@ -500,7 +454,7 @@ function AdminContent() {
     // Small delay to ensure zone data is fully loaded from cache
     const timer = setTimeout(checkAccess, 500)
     return () => clearTimeout(timer)
-  }, [user, isZoneCoordinator, currentZone, zoneLoading, router, hasCheckedAuth, profile?.email, authLoading]);
+  }, [user, isZoneCoordinator, isRestrictedAdmin, currentZone, zoneLoading, router, hasCheckedAuth, profile?.email, authLoading]);
 
   const pages = useMemo(() => {
 
@@ -529,66 +483,7 @@ function AdminContent() {
   const addToast = (toast: Omit<Toast, 'id'>) => {
     const id = Date.now().toString();
     setToasts(prev => [...prev, { ...toast, id }]);
-
-    // Detect action from message
-    let detectedAction = 'unknown';
-    const message = toast.message.toLowerCase();
-
-    if (message.includes('created') || message.includes('added')) {
-      detectedAction = 'created';
-    } else if (message.includes('updated') || message.includes('modified') || message.includes('changed')) {
-      detectedAction = 'updated';
-    } else if (message.includes('deleted') || message.includes('removed')) {
-      detectedAction = 'deleted';
-    } else if (message.includes('approved')) {
-      detectedAction = 'updated';
-    } else if (message.includes('rejected')) {
-      detectedAction = 'updated';
-    } else if (message.includes('published') || message.includes('imported')) {
-      detectedAction = 'created';
-    }
-
-    // Detect section from message
-    let detectedSection = 'admin';
-    if (message.includes('page') || message.includes('praise night')) {
-      detectedSection = 'pages';
-    } else if (message.includes('category')) {
-      detectedSection = 'categories';
-    } else if (message.includes('song') || message.includes('history')) {
-      detectedSection = 'songs';
-    } else if (message.includes('subgroup') || message.includes('sub-group')) {
-      detectedSection = 'subgroups';
-    } else if (message.includes('master library')) {
-      detectedSection = 'master_library';
-    } else if (message.includes('media')) {
-      detectedSection = 'media';
-    }
-
-    // Extract item name from message
-    let itemName = null;
-    const nameMatch = toast.message.match(/["']([^"']+)["']/);
-    if (nameMatch) {
-      itemName = nameMatch[1];
-    }
-
-    // Get real user info
-    const userName = currentAdmin?.fullName ||
-      currentAdmin?.username ||
-      localStorage.getItem('userName') ||
-      localStorage.getItem('userEmail') ||
-      'Admin';
-
-    // Also dispatch global event for activity logging
-    window.dispatchEvent(new CustomEvent('showToast', {
-      detail: {
-        message: toast.message,
-        type: toast.type,
-        userName: userName,
-        action: detectedAction,
-        section: detectedSection,
-        itemName: itemName
-      }
-    }));
+    dispatchAdminToastActivity(toast, currentAdmin);
   };
 
   const removeToast = (id: string) => {
@@ -1758,71 +1653,6 @@ function AdminContent() {
     }
   };
 
-  // Don't show loading skeleton - data loads in background
-  // Show content immediately with cached data
-  if (false) {  // Disabled - no skeleton on revisits
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50 flex">
-        {/* Sidebar Skeleton */}
-        <div className="w-64 bg-white/80 backdrop-blur-xl border-r border-slate-200 flex flex-col">
-          <div className="p-6 border-b border-slate-200">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gray-200 rounded-xl animate-pulse"></div>
-              <div className="flex-1">
-                <div className="h-5 w-24 bg-gray-200 rounded animate-pulse mb-1"></div>
-                <div className="h-4 w-32 bg-gray-200 rounded animate-pulse"></div>
-              </div>
-            </div>
-          </div>
-          <div className="flex-1 p-4">
-            <div className="space-y-2">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                <div key={i} className="h-10 bg-gray-200 rounded-lg animate-pulse"></div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Main Content Skeleton */}
-        <div className="flex-1 overflow-auto p-6">
-          <div className="max-w-7xl mx-auto">
-            {/* Header Skeleton */}
-            <div className="mb-8">
-              <div className="h-9 w-64 bg-gray-200 rounded-lg animate-pulse mb-2"></div>
-              <div className="h-5 w-48 bg-gray-200 rounded animate-pulse"></div>
-            </div>
-
-            {/* Stats Cards Skeleton */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="bg-white rounded-xl shadow-lg p-6 border-l-4 border-gray-200">
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="w-12 h-12 bg-gray-200 rounded-full animate-pulse"></div>
-                    <div className="w-5 h-5 bg-gray-200 rounded animate-pulse"></div>
-                  </div>
-                  <div className="h-4 w-24 bg-gray-200 rounded animate-pulse mb-2"></div>
-                  <div className="h-8 w-32 bg-gray-200 rounded animate-pulse mb-2"></div>
-                  <div className="h-3 w-28 bg-gray-200 rounded animate-pulse"></div>
-                </div>
-              ))}
-            </div>
-
-            {/* Cards Skeleton */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="bg-white rounded-xl shadow-lg p-6">
-                  <div className="w-12 h-12 bg-gray-200 rounded-full animate-pulse mb-4"></div>
-                  <div className="h-6 w-40 bg-gray-200 rounded animate-pulse mb-2"></div>
-                  <div className="h-4 w-48 bg-gray-200 rounded animate-pulse"></div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   // Show error state
   if (error) {
     return (
@@ -1868,40 +1698,11 @@ function AdminContent() {
   const isBoss = profile?.role === 'boss' || profile?.email?.toLowerCase().startsWith('boss')
   const isBossZone = currentZone?.id === 'zone-boss'
 
-  // Don't block on zone - show content immediately, zone loads in background
-
-  // Temporarily show coordinator status for debugging
-  // if (!isZoneCoordinator) {
-  //   return (
-  //     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-purple-50 flex items-center justify-center p-6">
-  //       <div className="max-w-md text-center">
-  //         <p className="text-gray-600 mb-4">isZoneCoordinator: {String(isZoneCoordinator)}</p>
-  //         <p className="text-gray-600 mb-4">User ID: {user?.uid}</p>
-  //         <button
-  //           onClick={() => router.push('/home')}
-  //           className="px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700"
-  //         >
-  //           Go to Home
-  //         </button>
-  //       </div>
-  //     </div>
-  //   )
-  // }
-
   // Get zone theme colors (use default if zone not loaded yet)
   const zoneTheme = getZoneTheme(currentZone?.themeColor || 'purple');
 
-  const canSeeSection = (sectionName: string) => {
-    if (!isRestrictedAdmin) return true;
-    if (allowedSections) {
-      if (allowedSections.includes(sectionName)) return true;
-      if (sectionName === 'Churches & Subgroups' && allowedSections.includes('Sub-Groups')) return true;
-      if (sectionName === 'Broadcast Announcements' && allowedSections.includes('Notifications')) return true;
-      if (sectionName === 'Geofence & Venue Clock-in' && allowedSections.includes('Geofence Config')) return true;
-      return false;
-    }
-    return false;
-  };
+  const canSeeSection = (sectionName: string) =>
+    canSeeAdminSection(sectionName, isRestrictedAdmin, allowedSections);
 
   // Add PageCategoriesSection to the active sections
   return (

@@ -29,31 +29,16 @@ import { useZone } from '@/hooks/useZone';
 import { Toast } from './Toast';
 import { runMediaDiagnostics, printDiagnostics, DiagnosticResult } from '@/utils/media-diagnostics';
 import CustomLoader from './CustomLoader';
-
-function getFileType(fileNameOrMime: string): 'image' | 'audio' | 'video' | 'document' {
-  if (!fileNameOrMime) return 'document';
-  const str = fileNameOrMime.toLowerCase();
-  if (str.startsWith('image/')) return 'image';
-  if (str.startsWith('audio/')) return 'audio';
-  if (str.startsWith('video/')) return 'video';
-  const extension = str.split('.').pop() || '';
-  if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'ico'].includes(extension)) return 'image';
-  if (['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'wma', 'm4r', 'amr', '3gp'].includes(extension)) return 'audio';
-  if (['mp4', 'mov', 'avi', 'wmv', 'flv', 'mkv', 'webm'].includes(extension)) return 'video';
-  return 'document';
-}
-
-
-interface MediaFile {
-  id: string;
-  name: string;
-  url: string;
-  type: 'image' | 'audio' | 'video' | 'document';
-  size: number;
-  uploadedAt: string;
-  folder?: string;
-  storagePath?: string; // Path in Supabase Storage
-}
+import {
+  MediaFile,
+  getFileType,
+  normalizeMediaFile,
+  formatFileSize,
+  formatMediaDate as formatDate,
+  getDownloadUrl,
+} from './media/media-utils';
+import { MediaDeleteModal } from './media/MediaDeleteModal';
+import { MediaActionSheet } from './media/MediaActionSheet';
 
 interface MediaManagerProps {
   onSelectFile?: (file: MediaFile) => void;
@@ -146,24 +131,7 @@ export default function MediaManager({
       }
 
       // Convert to component format
-      const convertedFiles: MediaFile[] = mediaFiles.map((dbFile: any) => {
-        let actualType = dbFile.type as 'image' | 'audio' | 'video' | 'document';
-        if (!actualType || actualType === 'document' || (actualType as any) === 'raw' || (actualType as any) === 'file') {
-          actualType = getFileType(dbFile.name || dbFile.title || dbFile.url);
-        }
-        return {
-          id: dbFile.id,
-          name: dbFile.name || dbFile.title || 'Untitled',
-          url: dbFile.url || dbFile.videoUrl || '',
-          type: actualType,
-          size: dbFile.size || 0,
-          folder: dbFile.folder || 'uncategorized',
-          uploadedAt: dbFile.createdAt || new Date().toISOString(),
-          storagePath: dbFile.publicId || '',
-          createdAt: new Date(dbFile.createdAt || Date.now()),
-          updatedAt: new Date(dbFile.updatedAt || Date.now())
-        };
-      });
+      const convertedFiles: MediaFile[] = mediaFiles.map(normalizeMediaFile);
 
       setFiles(convertedFiles);
 
@@ -219,25 +187,6 @@ export default function MediaManager({
       case 'video': return `${theme.text} ${theme.primaryLight}`;
       default: return 'text-gray-600 bg-gray-100';
     }
-  };
-
-  const formatFileSize = (bytes: number) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-  };
-
-  const formatDate = (date: Date | string) => {
-    const dateObj = typeof date === 'string' ? new Date(date) : date;
-    return dateObj.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    });
   };
 
   const handleFileUpload = async (fileList: FileList) => {
@@ -360,17 +309,6 @@ export default function MediaManager({
         onClose();
       }
     }
-  };
-
-  const getDownloadUrl = (url: string, fileName: string) => {
-    if (url.includes('cloudinary.com')) {
-      const parts = url.split('/upload/');
-      if (parts.length === 2) {
-        const sanitizedName = fileName.replace(/[^a-zA-Z0-9.-]/g, '_');
-        return `${parts[0]}/upload/fl_attachment:${sanitizedName}/${parts[1]}`;
-      }
-    }
-    return url;
   };
 
   const handleDownload = (file: MediaFile) => {
@@ -525,24 +463,7 @@ export default function MediaManager({
       const res: any = await BackendAPI.media.getAll({ search: searchTerm, zoneId: currentZone?.id });
       const results = Array.isArray(res) ? res : (res?.data || []);
 
-      const convertedResults: MediaFile[] = results.map((dbFile: any) => {
-        let actualType = dbFile.type as 'image' | 'audio' | 'video' | 'document';
-        if (!actualType || actualType === 'document' || (actualType as any) === 'raw' || (actualType as any) === 'file') {
-          actualType = getFileType(dbFile.name || dbFile.title || dbFile.url);
-        }
-        return {
-          id: dbFile.id,
-          name: dbFile.name || dbFile.title || 'Untitled',
-          url: dbFile.url || dbFile.videoUrl || '',
-          type: actualType,
-          size: dbFile.size || 0,
-          folder: dbFile.folder || 'uncategorized',
-          uploadedAt: dbFile.createdAt || new Date().toISOString(),
-          storagePath: dbFile.publicId || '',
-          createdAt: new Date(dbFile.createdAt || Date.now()),
-          updatedAt: new Date(dbFile.updatedAt || Date.now())
-        };
-      });
+      const convertedResults: MediaFile[] = results.map(normalizeMediaFile);
 
       setDeepSearchResults(convertedResults);
 
@@ -1224,102 +1145,24 @@ export default function MediaManager({
         }}
       />
 
-      {/* Custom Delete Confirmation Modal */}
       {showDeleteModal && fileToDelete && (
-        <div className="fixed inset-0 z-[150] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div 
-            className="w-full max-w-sm bg-white rounded-2xl shadow-xl overflow-hidden transform animate-in scale-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="p-6 text-center">
-              <div className="w-12 h-12 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <h3 className="text-lg font-bold text-gray-950 mb-1">Delete Media File?</h3>
-              <p className="text-xs text-gray-500 leading-relaxed max-w-[280px] mx-auto">
-                Are you sure you want to delete <span className="font-semibold text-gray-800 break-all">"{fileToDelete.name}"</span>? This action cannot be undone.
-              </p>
-            </div>
-            <div className="bg-gray-50 px-6 py-4 flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDeleteModal(false);
-                  setFileToDelete(null);
-                }}
-                className="flex-1 py-2.5 px-4 bg-white border border-gray-200 text-gray-700 rounded-xl font-bold text-sm hover:bg-gray-50 active:scale-95 transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmDeleteFile}
-                className="flex-1 py-2.5 px-4 bg-red-600 hover:bg-red-700 text-white rounded-xl font-bold text-sm active:scale-95 shadow-lg shadow-red-100 hover:shadow-red-200 transition-all"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
+        <MediaDeleteModal
+          file={fileToDelete}
+          onCancel={() => {
+            setShowDeleteModal(false);
+            setFileToDelete(null);
+          }}
+          onConfirm={confirmDeleteFile}
+        />
       )}
 
-      {/* Mobile Bottom Sheet Drawer for Actions */}
       {activeMenuId && activeMenuFile && (
-        <div 
-          className="md:hidden fixed inset-0 z-[120] flex items-end justify-center bg-slate-900/50 backdrop-blur-sm animate-in fade-in duration-200"
-          onClick={(e) => {
-            e.stopPropagation();
-            setActiveMenuId(null);
-          }}
-        >
-          <div 
-            className="w-full bg-white rounded-t-2xl shadow-xl overflow-hidden transform animate-in slide-in-from-bottom duration-250 pb-6"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Drag handle line */}
-            <div className="w-12 h-1 bg-gray-200 rounded-full mx-auto my-3" />
-            
-            {/* File name header */}
-            <div className="px-4 pb-3 border-b border-gray-100">
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider">File Actions</p>
-              <p className="text-sm font-bold text-gray-800 truncate mt-1">{activeMenuFile.name}</p>
-            </div>
-
-            <div className="p-2 space-y-1">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveMenuId(null);
-                  handleDownload(activeMenuFile);
-                }}
-                className="w-full px-4 py-3.5 text-left text-sm font-bold text-gray-700 active:bg-purple-50 hover:bg-purple-50 active:text-purple-600 rounded-xl transition-all flex items-center gap-3"
-              >
-                <Download className="w-5 h-5 text-purple-600" />
-                <span>Download File</span>
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveMenuId(null);
-                  handleFileDeleteClick(activeMenuFile);
-                }}
-                className="w-full px-4 py-3.5 text-left text-sm font-bold text-red-600 active:bg-red-50 hover:bg-red-50 rounded-xl transition-all flex items-center gap-3"
-              >
-                <Trash2 className="w-5 h-5 text-red-500" />
-                <span>Delete File</span>
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setActiveMenuId(null);
-                }}
-                className="w-full px-4 py-3.5 text-center text-sm font-bold text-gray-500 bg-gray-50 hover:bg-gray-100 rounded-xl transition-all mt-2"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-        </div>
+        <MediaActionSheet
+          file={activeMenuFile}
+          onClose={() => setActiveMenuId(null)}
+          onDownload={handleDownload}
+          onDelete={handleFileDeleteClick}
+        />
       )}
     </div>
   );

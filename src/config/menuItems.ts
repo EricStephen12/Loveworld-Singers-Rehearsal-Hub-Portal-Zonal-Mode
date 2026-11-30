@@ -102,4 +102,4 @@ export const getMenuItems = (onLogout?: () => void, onRefresh?: () => void, isCo
     }),
   },
 ]
-// bro ha laoding program daa is o slow ver slow wh i hough is mean o be insan and a;lso he song card is no showing he rehearsal coun updae i is working bu is no showing he updae check if i is geing he rehearsal coun well from he meadaa spli or rimem
+

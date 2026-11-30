@@ -18,6 +18,7 @@
     "bundle-analyzer": "npx @next/bundle-analyzer",
     "clear-cache": "node clear-cache.js",
     "test": "vitest --run",
+    "test:unit": "node --test src/__tests__/core-utils.test.ts",
     "test:watch": "vitest"
   },
   "dependencies": {

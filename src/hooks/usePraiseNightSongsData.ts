@@ -44,7 +44,7 @@ export const usePraiseNightSongsData = ({
     return cats.some(c => c.trim().toLowerCase() === targetCategory.trim().toLowerCase());
   };
 
-  // Song categories - get from Supabase data
+  // Derive unique categories from loaded songs
   const songCategories = useMemo(() => {
     const songsToUse = finalSongData.length > 0 ? finalSongData : (currentPraiseNight?.songs || []);
     if (songsToUse.length === 0) return [];

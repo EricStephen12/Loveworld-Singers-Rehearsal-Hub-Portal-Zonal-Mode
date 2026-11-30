@@ -107,7 +107,7 @@ export default function CategoriesSection(props: CategoriesSectionProps) {
     return !category.id.toString().startsWith('song-cat-');
   };
 
-  // Get all available categories from Supabase songs only
+  // Derive unique categories from loaded songs
   const allAvailableCategories = useMemo(() => {
     
     if (!allSongs || allSongs.length === 0) {
