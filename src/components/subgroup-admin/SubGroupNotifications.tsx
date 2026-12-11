@@ -35,9 +35,15 @@ export default function SubGroupNotifications({ subGroupId }: SubGroupNotificati
     try {
       await BackendAPI.notifications.broadcast({
         subGroupId,
+        groupId: subGroupId,
+        targetChurchId: subGroupId,
+        zoneId: currentZone?.id,
+        targetAudience: 'church',
         title: title.trim(),
         message: message.trim(),
-        type: 'announcement'
+        body: message.trim(),
+        category: 'announcement',
+        type: 'info',
       });
 
       setTitle('');

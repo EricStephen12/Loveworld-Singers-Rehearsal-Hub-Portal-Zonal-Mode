@@ -865,6 +865,9 @@ ${song.notes}` : ''}
                         setSelectedSong(song)
                         if (song.id && ((song as any).isUpdated || (song as any).hasNewUserReply)) {
                           BackendAPI.submittedSongs.update(song.id, { adminSeen: true }).catch(() => {})
+                          setSongs(prev => prev.map(s =>
+                            s.id === song.id ? { ...s, isUpdated: false, hasNewUserReply: false } as SongSubmission : s
+                          ))
                         }
                       }}
                       className="flex-1 py-2 rounded-lg text-xs font-medium bg-gray-50 text-gray-600 border border-gray-200 hover:bg-gray-100 hover:text-gray-900 transition-colors"
@@ -958,6 +961,17 @@ ${song.notes}` : ''}
               </div>
 
               <div className="p-6 space-y-6">
+                {((selectedSong as any).isUpdated || ((selectedSong as any).updatedFields?.length > 0 && (selectedSong as any).updatedAfterApproval)) && (
+                  <div className="bg-orange-50 border border-orange-200 rounded-xl p-3.5 flex items-center justify-between gap-3">
+                    <div className="text-xs font-semibold text-orange-900">
+                      <span className="font-bold uppercase tracking-wide text-orange-700 mr-1.5">Updated by Singer</span>
+                      {Array.isArray((selectedSong as any).updatedFields) && (selectedSong as any).updatedFields.length > 0
+                        ? `Changed: ${(selectedSong as any).updatedFields.join(', ')}`
+                        : 'This submission was recently updated.'}
+                    </div>
+                  </div>
+                )}
+
                 {/* Downloads Bar */}
                 <div className="bg-purple-50/50 border border-purple-100 rounded-xl p-3 flex flex-wrap gap-2 items-center justify-between">
                   <div className="text-xs font-bold text-purple-950 flex items-center gap-1.5">

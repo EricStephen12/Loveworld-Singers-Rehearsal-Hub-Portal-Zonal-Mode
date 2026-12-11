@@ -196,7 +196,7 @@ export default function SimpleNotificationsSection() {
         payload.targetOrgId = currentZone?.id;
       }
 
-      await BackendAPI.notifications.send(payload);
+      await BackendAPI.notifications.broadcast(payload);
 
       showToast('success', 'Announcement dispatched successfully!');
       setTitle('');

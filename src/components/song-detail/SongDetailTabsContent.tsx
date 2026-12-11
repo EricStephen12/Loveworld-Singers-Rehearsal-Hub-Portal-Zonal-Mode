@@ -21,6 +21,7 @@ interface SongDetailTabsContentProps {
     activeHistoryTab: any;
     setActiveHistoryTab: (tab: any) => void;
     isLoadingHistory: boolean;
+    historyError?: string | null;
     historyEntries: HistoryEntry[];
     loadHistoryEntries: () => void;
     expandedHistoryEntries: Set<string>;
@@ -30,6 +31,7 @@ interface SongDetailTabsContentProps {
     formatTime: (time: number) => string;
     getCommentLabel: () => string;
     historyAudioStates: any;
+    setHistoryAudioStates?: any;
     handleHistoryAudioPlayPause: (id: string) => void;
     historyAudioRefs: any;
     handleHistoryAudioTimeUpdate: (id: string) => void;
@@ -97,6 +99,7 @@ export const SongDetailTabsContent: React.FC<SongDetailTabsContentProps> = ({
           activeHistoryTab={historyProps.activeHistoryTab}
           setActiveHistoryTab={historyProps.setActiveHistoryTab}
           isLoadingHistory={historyProps.isLoadingHistory}
+          historyError={historyProps.historyError}
           historyEntries={historyProps.historyEntries}
           loadHistoryEntries={historyProps.loadHistoryEntries}
           expandedHistoryEntries={historyProps.expandedHistoryEntries}
@@ -107,6 +110,7 @@ export const SongDetailTabsContent: React.FC<SongDetailTabsContentProps> = ({
           formatTime={historyProps.formatTime}
           getCommentLabel={historyProps.getCommentLabel}
           historyAudioStates={historyProps.historyAudioStates}
+          setHistoryAudioStates={historyProps.setHistoryAudioStates}
           handleHistoryAudioPlayPause={historyProps.handleHistoryAudioPlayPause}
           historyAudioRefs={historyProps.historyAudioRefs}
           handleHistoryAudioTimeUpdate={historyProps.handleHistoryAudioTimeUpdate}

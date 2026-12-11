@@ -34,8 +34,11 @@ export default function SongSubmissionBadge() {
       const canSeeAll = isHQ
       const zoneId = canSeeAll ? undefined : currentZone?.id
       
-      const notifications = unwrap<any[]>(await BackendAPI.submittedSongs.getAll({ status: 'pending', ...(zoneId ? { zoneId } : {}) }))
-      setUnreadCount(notifications.length)
+      const submissions = unwrap<any[]>(await BackendAPI.submittedSongs.getAll(zoneId ? { zoneId } : undefined))
+      const needsAttention = submissions.filter(
+        (s: any) => s.status === 'pending' || s.isUpdated === true || s.hasNewUserReply === true
+      )
+      setUnreadCount(needsAttention.length)
     } catch (error) {
  console.error('Error loading unread count:', error)
     } finally {

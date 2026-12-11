@@ -1,9 +1,10 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { X, Music, Play, Pause, Key, Clock, Mic, ChevronDown, ChevronUp, BookOpen, FileText, Eye, ExternalLink } from 'lucide-react';
+import { X, Music, Play, Pause, Key, Clock, Mic, ChevronDown, ChevronUp, BookOpen, FileText, Eye, ExternalLink, Loader2, RefreshCw, AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { MasterSong } from '@/types/master-library';
+import { BackendAPI, unwrap } from '@/lib/api-client';
 import { useZone } from '@/hooks/useZone';
 import { isHQGroup } from '@/config/zones';
 import { useAudio } from '@/contexts/AudioContext';
@@ -57,11 +58,28 @@ export function MasterSongDetailSheet({
 }: MasterSongDetailSheetProps) {
   const router = useRouter();
   const { currentZone } = useZone();
-  const { currentSong, isPlaying, currentTime, duration, setCurrentSong, togglePlayPause, setCurrentTime: seekTo } = useAudio();
+  const {
+    currentSong,
+    isPlaying,
+    currentTime,
+    duration,
+    isLoading,
+    isBuffering,
+    isSlowConnection,
+    hasError,
+    errorMessage,
+    setCurrentSong,
+    togglePlayPause,
+    retry,
+    setCurrentTime: seekTo,
+  } = useAudio();
   const [currentSongData, setCurrentSongData] = useState<MasterSong>(song);
-  
+  const [historyItems, setHistoryItems] = useState<any[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
   useEffect(() => {
     setCurrentSongData(song);
+    setHistoryItems([]);
   }, [song]);
 
   const isHQ = currentZone ? isHQGroup(currentZone.id) : true;
@@ -69,6 +87,25 @@ export function MasterSongDetailSheet({
   const [isNavigating, setIsNavigating] = useState(false);
   const [isDocPreviewOpen, setIsDocPreviewOpen] = useState(false);
   const conductorDocUrl = getConductorDocUrl(currentSongData);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'history' || !currentSongData?.id) return;
+    let active = true;
+    setLoadingHistory(true);
+    BackendAPI.songs.history
+      .bySong(String(currentSongData.id))
+      .then((res: any) => {
+        if (!active) return;
+        setHistoryItems(unwrap<any[]>(res) || []);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingHistory(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, activeTab, currentSongData?.id]);
 
   // Only use Full Mix audio in the detail sheet - other parts are for AudioLab
 
@@ -334,12 +371,44 @@ export function MasterSongDetailSheet({
           {/* Audio Player */}
           {fullMixUrl && (
             <div className="bg-white rounded-2xl p-4 mb-4 border border-slate-100 shadow-sm">
+              {isCurrentSong && (isLoading || isBuffering) && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-purple-700 mb-2">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <span>{isSlowConnection ? 'Still loading audio (slow connection)...' : 'Loading audio...'}</span>
+                </div>
+              )}
+              {isCurrentSong && hasError && (
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-rose-600 mb-2">
+                  <span className="inline-flex items-center gap-1.5 truncate">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    {errorMessage || 'Audio failed to load'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={retry}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 shrink-0"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    <span>Retry</span>
+                  </button>
+                </div>
+              )}
               <div className="flex items-center gap-3">
                 <button
-                  onClick={handlePlayPause}
-                  className="w-12 h-12 sm:w-10 sm:h-10 rounded-full bg-slate-900 flex items-center justify-center text-white hover:bg-slate-800 active:scale-95 transition-all shrink-0"
+                  onClick={isCurrentSong && hasError ? retry : handlePlayPause}
+                  className={`w-12 h-12 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-white active:scale-95 transition-all shrink-0 ${
+                    isCurrentSong && hasError ? 'bg-rose-600 hover:bg-rose-700' : 'bg-slate-900 hover:bg-slate-800'
+                  }`}
                 >
-                  {isCurrentSong && isPlaying ? <Pause size={20} className="sm:w-[18px] sm:h-[18px]" /> : <Play size={20} className="sm:w-[18px] sm:h-[18px] ml-0.5" />}
+                  {isCurrentSong && (isLoading || isBuffering) ? (
+                    <Loader2 size={20} className="sm:w-[18px] sm:h-[18px] animate-spin" />
+                  ) : isCurrentSong && hasError ? (
+                    <RefreshCw size={18} />
+                  ) : isCurrentSong && isPlaying ? (
+                    <Pause size={20} className="sm:w-[18px] sm:h-[18px]" />
+                  ) : (
+                    <Play size={20} className="sm:w-[18px] sm:h-[18px] ml-0.5" />
+                  )}
                 </button>
 
                 {/* Skip Controls */}
@@ -457,6 +526,39 @@ export function MasterSongDetailSheet({
               </div>
             )}
 
+            {activeTab === 'history' && loadingHistory && (
+              <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center">
+                <Loader2 className="w-7 h-7 text-purple-600 animate-spin mx-auto mb-2" />
+                <p className="text-slate-500 text-sm">Loading history...</p>
+              </div>
+            )}
+
+            {activeTab === 'history' && !loadingHistory && historyItems.length > 0 && (
+              <div className="space-y-3 mb-4">
+                {historyItems.map((h: any) => (
+                  <div key={h.id} className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4">
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-purple-50 text-purple-700">
+                        {h.type || 'update'}
+                      </span>
+                      <span className="text-[11px] text-slate-400">
+                        {h.date || h.createdAt ? new Date(h.date || h.createdAt).toLocaleDateString() : ''}
+                      </span>
+                    </div>
+                    <h4 className="text-sm font-bold text-slate-900">{h.title || h.description}</h4>
+                    {h.audioUrl ? (
+                      <audio controls preload="metadata" src={h.audioUrl} className="w-full mt-2 h-9" />
+                    ) : h.new_value ? (
+                      <div
+                        className="text-xs text-slate-600 mt-1.5 whitespace-pre-wrap"
+                        dangerouslySetInnerHTML={{ __html: h.new_value }}
+                      />
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+
             {activeTab === 'history' && currentSongData.history && (
               <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-5 sm:p-4 overflow-hidden">
                 <style>{`
@@ -494,7 +596,7 @@ export function MasterSongDetailSheet({
                </div>
             )}
 
-            {activeTab === 'history' && !currentSongData.history && (
+            {activeTab === 'history' && !loadingHistory && historyItems.length === 0 && !currentSongData.history && (
                <div className="bg-white rounded-2xl border border-slate-100 p-8 text-center">
                   <Clock className="w-12 h-12 text-slate-200 mx-auto mb-3" />
                   <p className="text-slate-500 font-medium">No history available.</p>

@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useMemo } from "react";
+import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronLeft, BookOpen, Music, Users, Clock, Play, Pause, Music2, ChevronDown, ChevronUp, RefreshCw, Loader2, MoreVertical } from "lucide-react";
 import { PraiseNightSong, HistoryEntry } from "@/types/supabase";
+import { BackendAPI, unwrap } from "@/lib/api-client";
 import { useAudio } from "@/contexts/AudioContext";
 import { useZone } from "@/hooks/useZone";
 import { isHQGroup } from "@/config/zones";
@@ -87,7 +88,7 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
   const toggleFullscreenComments = () => setIsFullscreenComments(!isFullscreenComments);
   const toggleFullscreenSolfas = () => setIsFullscreenSolfas(!isFullscreenSolfas);
 
-  const [historyAudioStates, setHistoryAudioStates] = useState<{ [key: string]: { isPlaying: boolean, currentTime: number, duration: number } }>({});
+  const [historyAudioStates, setHistoryAudioStates] = useState<{ [key: string]: { isPlaying: boolean; isBuffering?: boolean; hasError?: boolean; currentTime: number; duration: number } }>({});
   const historyAudioRefs = useRef<{ [key: string]: HTMLAudioElement | null }>({});
   const [mainPlayerWasPlaying, setMainPlayerWasPlaying] = useState(false);
 
@@ -101,11 +102,124 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
     });
   };
 
-  const [historyEntries] = useState<HistoryEntry[]>([]);
-  const [isLoadingHistory] = useState(false);
-  const loadHistoryEntries = async () => {};
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>([]);
+  const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const loadedHistorySongIdRef = useRef<string | null>(null);
 
-  const { currentSong, isPlaying, currentTime, duration, isLoading, hasError, togglePlayPause, audioRef, setCurrentSong, setCurrentTime: setCurrentTimeManual } = useAudio();
+  const loadHistoryEntries = useCallback(async (forceRefresh = false) => {
+    const songId = selectedSong?.id ? String(selectedSong.id).trim() : '';
+    if (!songId) {
+      setHistoryEntries([]);
+      return;
+    }
+    if (!forceRefresh && loadedHistorySongIdRef.current === songId && historyEntries.length > 0) {
+      return;
+    }
+
+    setIsLoadingHistory(true);
+    setHistoryError(null);
+    try {
+      const res: any = await BackendAPI.songs.history.bySong(songId);
+      const rawList = unwrap<any[]>(res) || [];
+      const seen = new Set<string>();
+      const mapped: HistoryEntry[] = [];
+      for (const h of rawList) {
+        if (!h || !h.id) continue;
+        const idStr = String(h.id);
+        if (seen.has(idStr)) continue;
+        seen.add(idStr);
+        const typeStr = String(h.type || 'metadata').toLowerCase().trim();
+        const newVal = h.new_value ?? h.newValue ?? '';
+        const oldVal = h.old_value ?? h.oldValue ?? '';
+        const candidateAudio = h.audioUrl || (typeStr === 'audio' ? (newVal || oldVal) : undefined);
+        const audioUrl =
+          typeof candidateAudio === 'string' &&
+          (candidateAudio.startsWith('http://') || candidateAudio.startsWith('https://') || candidateAudio.startsWith('/'))
+            ? candidateAudio.trim()
+            : undefined;
+        mapped.push({
+          ...h,
+          id: idStr,
+          type: typeStr as any,
+          title: h.title || h.description || 'Song Update',
+          description: h.description || h.notes || '',
+          old_value: oldVal,
+          new_value: newVal,
+          audioUrl,
+          date: h.date || h.createdAt || h.created_at || new Date().toISOString(),
+          createdBy: h.createdBy || 'Admin',
+        });
+      }
+
+      mapped.sort((a, b) => new Date(b.date || 0).getTime() - new Date(a.date || 0).getTime());
+      loadedHistorySongIdRef.current = songId;
+      setHistoryEntries(mapped);
+
+      // Auto-select the first sub-tab that actually has entries if the current one is empty
+      if (mapped.length > 0) {
+        const matchesTab = (tab: string) => {
+          if (tab === 'audio') return mapped.some(e => !!e.audioUrl || e.type === 'audio');
+          if (tab === 'metadata') return mapped.some(e => ['metadata', 'song-details', 'personnel', 'music-details'].includes(e.type));
+          if (tab === 'solfas') return mapped.some(e => ['solfas', 'solfa', "conductor's guide"].includes(e.type?.toLowerCase()));
+          if (tab === 'notation') return mapped.some(e => ['notation', 'solfa notation'].includes(e.type?.toLowerCase()));
+          if (tab === 'comments') return mapped.some(e => ['comments', 'comment', 'coordinator comments', 'pastor comments'].includes(e.type?.toLowerCase()));
+          return mapped.some(e => e.type === tab);
+        };
+        if (!matchesTab(activeHistoryTab)) {
+          const preferredOrder: Array<'lyrics' | 'audio' | 'solfas' | 'notation' | 'comments' | 'metadata'> = [
+            'lyrics', 'audio', 'solfas', 'notation', 'comments', 'metadata',
+          ];
+          const firstPopulated = preferredOrder.find(matchesTab);
+          if (firstPopulated) setActiveHistoryTab(firstPopulated);
+        }
+      }
+    } catch (err) {
+      console.error('[SongDetailModal] Failed to load song history:', err);
+      setHistoryError('Could not load song history. Tap refresh to try again.');
+    } finally {
+      setIsLoadingHistory(false);
+    }
+  }, [selectedSong?.id, activeHistoryTab, historyEntries.length]);
+
+  // Reset history when switching songs
+  useEffect(() => {
+    const songId = selectedSong?.id ? String(selectedSong.id).trim() : null;
+    if (loadedHistorySongIdRef.current !== songId) {
+      loadedHistorySongIdRef.current = null;
+      setHistoryEntries([]);
+      setHistoryError(null);
+      setExpandedHistoryEntries(new Set());
+    }
+  }, [selectedSong?.id]);
+
+  // Load history when modal is open & History tab is active + subscribe to live updates
+  useEffect(() => {
+    if (!isOpen || !selectedSong?.id || activeTab !== 'history') return;
+    loadHistoryEntries();
+    const unsub = BackendAPI.realtime.subscribe('song_history', String(selectedSong.id), () => {
+      loadHistoryEntries(true);
+    });
+    return () => unsub();
+  }, [isOpen, selectedSong?.id, activeTab]);
+
+  const {
+    currentSong,
+    isPlaying,
+    currentTime,
+    duration,
+    isLoading,
+    isBuffering,
+    isSlowConnection,
+    hasAudio,
+    hasError,
+    errorMessage,
+    togglePlayPause,
+    retry,
+    audioRef,
+    setCurrentSong,
+    setCurrentTime: setCurrentTimeManual,
+  } = useAudio();
   const currentSongData = selectedSong;
 
   // Set the current song when modal opens (only if it's a different song)
@@ -297,7 +411,7 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
       historyAudioRef.pause();
       setHistoryAudioStates(prev => ({
         ...prev,
-        [audioId]: { ...prev[audioId], isPlaying: false }
+        [audioId]: { ...(prev[audioId] || { currentTime: 0, duration: 0 }), isPlaying: false, isBuffering: false }
       }));
 
       // Resume main player if it was playing before
@@ -312,11 +426,42 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
         togglePlayPause(); // This will pause the main player
       }
 
-      historyAudioRef.play(); // Play the history audio element, not the main one
       setHistoryAudioStates(prev => ({
         ...prev,
-        [audioId]: { ...prev[audioId], isPlaying: true }
+        [audioId]: {
+          ...(prev[audioId] || { currentTime: 0, duration: 0 }),
+          isPlaying: false,
+          isBuffering: historyAudioRef.readyState < 3,
+          hasError: false,
+        }
       }));
+
+      const playPromise = historyAudioRef.play();
+      if (playPromise !== undefined) {
+        playPromise
+          .then(() => {
+            setHistoryAudioStates(prev => ({
+              ...prev,
+              [audioId]: {
+                ...(prev[audioId] || { currentTime: 0, duration: 0 }),
+                isPlaying: true,
+                isBuffering: false,
+                hasError: false,
+              }
+            }));
+          })
+          .catch(() => {
+            setHistoryAudioStates(prev => ({
+              ...prev,
+              [audioId]: {
+                ...(prev[audioId] || { currentTime: 0, duration: 0 }),
+                isPlaying: false,
+                isBuffering: false,
+                hasError: true,
+              }
+            }));
+          });
+      }
     }
   };
 
@@ -638,8 +783,9 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
                   activeHistoryTab,
                   setActiveHistoryTab,
                   isLoadingHistory,
+                  historyError,
                   historyEntries,
-                  loadHistoryEntries,
+                  loadHistoryEntries: () => loadHistoryEntries(true),
                   expandedHistoryEntries,
                   toggleHistoryEntry,
                   darkenColor,
@@ -647,6 +793,7 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
                   formatTime,
                   getCommentLabel,
                   historyAudioStates,
+                  setHistoryAudioStates,
                   handleHistoryAudioPlayPause,
                   historyAudioRefs,
                   handleHistoryAudioTimeUpdate,
@@ -703,7 +850,12 @@ export default function SongDetailModal({ selectedSong, isOpen, onClose, onSongC
                 skipBackward10={skipBackward10}
                 togglePlayPause={togglePlayPause}
                 isLoading={isLoading}
+                isBuffering={isBuffering}
+                isSlowConnection={isSlowConnection}
+                hasAudio={hasAudio}
                 hasError={hasError}
+                errorMessage={errorMessage}
+                onRetry={retry}
                 isPlaying={isPlaying}
                 skipForward10={skipForward10}
                 handleNext={handleNext}

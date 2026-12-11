@@ -25,7 +25,8 @@ interface CombinedNotification {
   message: string
   sentBy?: string
   sentAt: string
-  type: NotificationType
+  type: NotificationType | string
+  actionUrl?: string | null
   subGroupName?: string
   read?: boolean
   is_read?: boolean
@@ -68,7 +69,14 @@ export default function NotificationsPage() {
   const router = useRouter()
   const { user, profile } = useAuth()
   const { currentZone, isLoading: zoneLoading, isZoneCoordinator, userRole } = useZone()
-  const isSongAdmin = userRole === 'hq_admin' || userRole === 'boss'
+  const adminScreens: string[] = Array.isArray((profile as any)?.adminScreens || (profile as any)?.admin_screens)
+    ? ((profile as any)?.adminScreens || (profile as any)?.admin_screens)
+    : []
+  const isSongAdmin =
+    userRole === 'hq_admin' ||
+    userRole === 'boss' ||
+    isZoneCoordinator ||
+    adminScreens.includes('submitted_songs')
   const { markAsSeen } = useUnreadNotifications()
 
   const zoneColor = currentZone?.themeColor || '#9333EA'
@@ -129,12 +137,12 @@ export default function NotificationsPage() {
       const allNotifications: CombinedNotification[] = rawList.map((notif: any) => ({
         id: String(notif.id),
         title: notif.title || 'Notification',
-        message: notif.message || '',
-        sentBy: notif.sender_name || 'System',
-        sentAt: notif.created_at || new Date().toISOString(),
+        message: notif.message || notif.body || '',
+        sentBy: notif.senderName || notif.sender_name || 'System',
+        sentAt: notif.createdAt || notif.created_at || new Date().toISOString(),
         type: notif.category || notif.type || 'system',
-        is_read: !!notif.is_read,
-        action_url: notif.action_url,
+        is_read: Boolean(notif.isRead ?? notif.is_read ?? notif.read ?? false),
+        actionUrl: notif.actionUrl || notif.action_url || null,
         chatId: notif.chat_id || notif.chatId,
         projectId: notif.project_id || notif.projectId
       }))
@@ -151,11 +159,14 @@ export default function NotificationsPage() {
     }
   }, [userId, userEmail, currentZone?.id])
 
-  // Initial load
+  // Initial load + live WebSocket updates
   useEffect(() => {
-    if (currentZone?.id && !zoneLoading && userId) {
-      loadNotifications()
-    }
+    if (!currentZone?.id || zoneLoading || !userId) return
+    loadNotifications()
+    const unsub = BackendAPI.realtime.subscribe('notifications', userId, () => {
+      loadNotifications(true, true)
+    })
+    return () => unsub()
   }, [currentZone?.id, zoneLoading, userId, loadNotifications])
 
   // Filtered notifications
@@ -204,16 +215,16 @@ export default function NotificationsPage() {
     return date.toLocaleDateString()
   }
 
-  const getIcon = (type: NotificationType) => {
-    const icons: Record<NotificationType, React.ElementType> = {
+  const getIcon = (type: NotificationType | string) => {
+    const icons: Record<string, React.ElementType> = {
       zone: Building2, subgroup: Users, audiolab: Mic, calendar: Calendar,
-      birthday: Gift, media: Image, song: Music, chat: MessageCircle
+      birthday: Gift, media: Image, song: Music, rehearsal: Music, chat: MessageCircle
     }
     return icons[type] || Bell
   }
 
-  const getIconBg = (type: NotificationType, songStatus?: string) => {
-    const colors: Record<NotificationType, string> = {
+  const getIconBg = (type: NotificationType | string, songStatus?: string) => {
+    const colors: Record<string, string> = {
       zone: 'bg-blue-100 text-blue-600',
       subgroup: 'bg-purple-100 text-purple-600',
       audiolab: 'bg-violet-100 text-violet-600',
@@ -221,12 +232,23 @@ export default function NotificationsPage() {
       birthday: 'bg-pink-100 text-pink-600',
       media: 'bg-emerald-100 text-emerald-600',
       song: 'bg-purple-100 text-purple-600',
+      rehearsal: 'bg-purple-100 text-purple-600',
       chat: 'bg-indigo-100 text-indigo-600'
     }
     return colors[type] || 'bg-gray-100 text-gray-600'
   }
 
   const handleClick = (notif: CombinedNotification) => {
+    if (!notif.is_read) {
+      setNotifications(prev => prev.map(n => n.id === notif.id ? { ...n, is_read: true, read: true } : n))
+      BackendAPI.notifications.markAsRead(notif.id).catch(() => {})
+    }
+
+    if (notif.actionUrl && notif.actionUrl.startsWith('/')) {
+      router.push(notif.actionUrl)
+      return
+    }
+
     switch (notif.type) {
       case 'audiolab':
         router.push(notif.projectId ? `/pages/audiolab?project=${notif.projectId}` : '/pages/audiolab')
@@ -240,6 +262,9 @@ export default function NotificationsPage() {
         break
       case 'song':
         router.push(isSongAdmin ? '/pages/admin/submitted-songs' : '/pages/submit-song')
+        break
+      case 'rehearsal':
+        router.push('/pages/rehearsals')
         break
       case 'chat':
         router.push(notif.chatId ? `/pages/groups?conversation=${notif.chatId}` : '/pages/groups')
@@ -282,6 +307,7 @@ export default function NotificationsPage() {
               {FILTER_TABS.map(tab => {
                 const Icon = tab.icon
                 const count = tab.id === 'all' ? notifications.length
+                  : tab.id === 'unread' ? notifications.filter(n => n.is_read === false || n.read === false).length
                   : notifications.filter(n => {
                     if (tab.id === 'calendar') return n.type === 'calendar' || n.type === 'birthday'
                     return n.type === tab.id
@@ -349,8 +375,8 @@ export default function NotificationsPage() {
                     {notifs.map(notif => {
                       const Icon = getIcon(notif.type)
                       const iconBg = getIconBg(notif.type, notif.songStatus)
-                      const isClickable = ['audiolab', 'calendar', 'birthday', 'media', 'song', 'chat', 'subgroup', 'zone'].includes(notif.type)
-                      const isUnread = (notif.is_read === false || notif.read === false) && ['chat', 'song', 'subgroup', 'zone'].includes(notif.type)
+                      const isClickable = Boolean(notif.actionUrl) || ['audiolab', 'calendar', 'birthday', 'media', 'song', 'rehearsal', 'chat', 'subgroup', 'zone'].includes(notif.type)
+                      const isUnread = notif.is_read === false || notif.read === false
                       const isDeleting = deletingId === notif.id
 
                       return (
