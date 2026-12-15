@@ -15,6 +15,13 @@ import {
   getConductorDocUrl,
   getEmbeddableDocPreviewUrl,
 } from '../utils/conductor-doc-preview.ts';
+import {
+  formatPlainTextToLyricsHtml,
+  prepareLyricsForDisplay,
+  cleanLyricsForSave,
+} from '../utils/lyrics-utils.ts';
+// @ts-expect-error jsdom does not ship @types/jsdom in devDependencies
+import { JSDOM } from 'jsdom';
 
 test('admin-section-access: extracts adminScreens from profile or user objects', () => {
   assert.deepEqual(extractAdminScreens({ adminScreens: ['master_library', 'media'] }), [
@@ -106,4 +113,40 @@ test('conductor-doc-preview: converts Google Docs and Office links to embeddable
     getEmbeddableDocPreviewUrl('https://cdn.example.com/score.pdf'),
     'https://cdn.example.com/score.pdf'
   );
+});
+
+test('lyrics-utils: formatPlainTextToLyricsHtml preserves intentional blank spacer lines between stanzas', () => {
+  const plain = '\nVerse 1\nGlory to God\n\nChorus\nHallelujah\n\n';
+  assert.equal(
+    formatPlainTextToLyricsHtml(plain),
+    '<p><b>VERSE 1</b></p><p>Glory to God</p><p><br></p><p><b>CHORUS</b></p><p>Hallelujah</p>'
+  );
+});
+
+test('lyrics-utils: cleanLyricsForSave and prepareLyricsForDisplay preserve blank lines in EditSongModal round-trips', () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  const prevDoc = (globalThis as any).document;
+  (globalThis as any).document = dom.window.document;
+  try {
+    // 1. Browser contentEditable Enter-twice output (<div><br></div>)
+    const typedInEditor = '<div><b>VERSE 1</b></div><div>You are worthy</div><div><br></div><div><b>CHORUS</b></div><div>Forevermore</div>';
+    const saved = cleanLyricsForSave(typedInEditor);
+    assert.equal(
+      saved,
+      '<p><b>VERSE 1</b></p><p>You are worthy</p><p><br></p><p><b>CHORUS</b></p><p>Forevermore</p>'
+    );
+
+    // 2. Reopening EditSongModal runs prepareLyricsForDisplay — spacing must still be there!
+    const reopened = prepareLyricsForDisplay(saved);
+    assert.equal(reopened, saved);
+
+    // 3. Raw <br><br> spacing without <p> tags also preserves the blank spacer line
+    const brSeparated = 'Line one<br><br>Line two';
+    assert.equal(
+      prepareLyricsForDisplay(brSeparated),
+      '<p>Line one</p><p><br></p><p>Line two</p>'
+    );
+  } finally {
+    (globalThis as any).document = prevDoc;
+  }
 });

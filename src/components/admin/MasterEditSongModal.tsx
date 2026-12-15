@@ -35,42 +35,41 @@ const DEFAULT_AUDIO_PARTS: { key: AudioPartKey; label: string; color: string }[]
 const markdownToHtml = (text: string): string => {
   if (!text) return '';
 
-  // Split by double newlines to identify paragraph breaks
-  const paragraphs = text.split('\n\n');
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\n+|\n+$/g, '');
+  if (!normalized.trim()) return '';
 
-  // Process each paragraph
-  const processedParagraphs = paragraphs
-    .filter(p => p.trim() !== '') // Remove empty paragraphs
-    .map(paragraph => {
-      // Convert **bold** to <b>bold</b>
-      let processed = paragraph.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+  const lines = normalized.split('\n');
+  const htmlLines: string[] = [];
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      htmlLines.push('<p><br></p>');
+    } else {
+      const withBold = trimmed.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+      htmlLines.push(`<p>${withBold}</p>`);
+    }
+  }
 
-      // Convert single newlines to <br>
-      processed = processed.replace(/\n/g, '<br>');
-
-      // Wrap in p for Cast mode compatibility
-      return `<p>${processed}</p>`;
-    });
-
-  return cleanLyricsForSave(processedParagraphs.join(''));
+  return cleanLyricsForSave(htmlLines.join(''));
 };
 
-// Helper function to convert HTML to markdown-style text for editing
+// Helper function to convert HTML to markdown-style text for editing (preserving blank stanza spacing)
 const htmlToMarkdown = (html: string): string => {
   if (!html) return '';
 
   const decoded = decodeHtmlEntities(html);
 
   return decoded
-    .replace(/<div[^>]*>(.*?)<\/div>/gi, '$1\n\n') // Convert <div> to text with double newlines
-    .replace(/<p[^>]*>(.*?)<\/p>/gi, '$1\n\n') // Convert <p> to text with double newlines
-    .replace(/<br\s*\/?>/gi, '\n') // Convert <br> to newlines
-    .replace(/<b>(.*?)<\/b>/gi, '**$1**') // Convert <b> to **bold**
-    .replace(/<strong>(.*?)<\/strong>/gi, '**$1**') // Convert <strong> to **bold**
-    .replace(/<span[^>]*>(.*?)<\/span>/gi, '$1') // Remove <span> tags but keep content
-    .replace(/&nbsp;/gi, ' ') // Convert &nbsp; to spaces
-    .replace(/<[^>]*>/g, '') // Remove any remaining HTML tags
-    .replace(/\n{3,}/g, '\n\n') // Replace 3+ newlines with double newlines
+    .replace(/<(div|p)[^>]*>\s*(?:<br\s*\/?>|&nbsp;|\u00a0)?\s*<\/\1>/gi, '\n') // Blank spacer block -> empty line
+    .replace(/<div[^>]*>([\s\S]*?)<\/div>/gi, '$1\n')
+    .replace(/<p[^>]*>([\s\S]*?)<\/p>/gi, '$1\n')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<b>([\s\S]*?)<\/b>/gi, '**$1**')
+    .replace(/<strong>([\s\S]*?)<\/strong>/gi, '**$1**')
+    .replace(/<span[^>]*>([\s\S]*?)<\/span>/gi, '$1')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/<[^>]*>/g, '')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 };
 

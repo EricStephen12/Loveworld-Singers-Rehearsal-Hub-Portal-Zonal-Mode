@@ -320,45 +320,49 @@ export default function BasicTextEditor({
         contentEditable
         onInput={handleInput}
         onPaste={handlePaste}
-        className="min-h-[200px] max-h-[400px] overflow-y-auto p-4 focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed font-[inherit]"
+        className="basic-rich-editor min-h-[200px] max-h-[400px] overflow-y-auto p-4 focus:outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed font-[inherit]"
         data-placeholder={placeholder}
         suppressContentEditableWarning={true}
       />
 
       <style jsx>{`
-        [contenteditable]:empty:before {
+        .basic-rich-editor:empty:before {
           content: attr(data-placeholder);
           color: #9ca3af;
           pointer-events: none;
         }
         
-        [contenteditable] h1 {
+        .basic-rich-editor :global(h1) {
           font-size: 2rem;
           font-weight: bold;
           margin: 1rem 0 0.5rem 0;
         }
         
-        [contenteditable] h2 {
+        .basic-rich-editor :global(h2) {
           font-size: 1.5rem;
           font-weight: bold;
           margin: 0.8rem 0 0.4rem 0;
         }
         
-        [contenteditable] h3 {
+        .basic-rich-editor :global(h3) {
           font-size: 1.25rem;
           font-weight: bold;
           margin: 0.6rem 0 0.3rem 0;
         }
         
-        [contenteditable] p {
-          margin: 0.5rem 0;
+        .basic-rich-editor :global(p),
+        .basic-rich-editor :global(div) {
+          margin: 0;
+          min-height: 1.625em;
         }
         
-        [contenteditable] strong, [contenteditable] b {
+        .basic-rich-editor :global(strong),
+        .basic-rich-editor :global(b) {
           font-weight: bold;
         }
         
-        [contenteditable] em, [contenteditable] i {
+        .basic-rich-editor :global(em),
+        .basic-rich-editor :global(i) {
           font-style: italic;
         }
       `}</style>

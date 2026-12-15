@@ -84,18 +84,26 @@ export function sanitizePastedLyrics(htmlContent?: string | null, plainText?: st
 export function formatPlainTextToLyricsHtml(text: string): string {
   if (!text) return '';
   
-  // Normalize line breaks
-  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  // Normalize line breaks and trim leading/trailing blank lines
+  const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').replace(/^\n+|\n+$/g, '');
+  if (!normalized.trim()) return '';
+
   const rawLines = normalized.split('\n');
   const result: string[] = [];
+  let consecutiveBlanks = 0;
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i].trim();
     if (!line) {
-      // Empty line / stanza separator
+      // Preserve intentional blank spacer lines between stanzas (up to 2 consecutive)
+      if (result.length > 0 && consecutiveBlanks < 2) {
+        result.push('<p><br></p>');
+        consecutiveBlanks++;
+      }
       continue;
     }
 
+    consecutiveBlanks = 0;
     if (SECTION_REGEX.test(line)) {
       const match = line.match(SECTION_REGEX);
       const label = match ? match[1].toUpperCase() : line;
@@ -103,6 +111,11 @@ export function formatPlainTextToLyricsHtml(text: string): string {
     } else {
       result.push(`<p>${escapeHtml(line)}</p>`);
     }
+  }
+
+  // Trim any trailing blank spacer paragraphs
+  while (result.length > 0 && result[result.length - 1] === '<p><br></p>') {
+    result.pop();
   }
 
   return result.join('');
@@ -167,7 +180,7 @@ function cleanLyricsDom(html: string): string {
   // 2. Check if text nodes inside container contain literal HTML tags like <p> or <div> or <br>
   // This occurs when HTML was pasted or saved as a literal string or escaped code.
   const hasLiteralTagsInText = (node: Node): boolean => {
-    if (node.nodeType === Node.TEXT_NODE) {
+    if (node.nodeType === 3) {
       return /<\/?(p|div|br|b|strong|span|h[1-6]|em|i)[^>]*>/i.test(node.textContent || '');
     }
     for (let i = 0; i < node.childNodes.length; i++) {
@@ -214,30 +227,54 @@ function cleanLyricsDom(html: string): string {
   });
 
   // 6. If no <p> tags exist (e.g. content only had text or <br>s), convert to <p> elements
+  // while preserving intentional blank lines (<br><br> or \n\n) as <p><br></p>.
   const existingParas = container.querySelectorAll('p');
   if (existingParas.length === 0) {
     const withNewlines = container.innerHTML.replace(/<br\s*\/?>/gi, '\n');
     const lines = withNewlines.split(/\r?\n/);
     container.innerHTML = '';
-    lines.forEach(line => {
-      const trimmed = line.trim();
-      if (trimmed) {
-        const p = document.createElement('p');
-        p.innerHTML = trimmed;
-        container.appendChild(p);
-      }
-    });
+    for (const line of lines) {
+      const trimmed = line.replace(/\u00a0|&nbsp;/gi, ' ').trim();
+      const p = document.createElement('p');
+      p.innerHTML = trimmed || '<br>';
+      container.appendChild(p);
+    }
   }
 
-  // 7. Standardize bold section labels (VERSE 1, CHORUS, BRIDGE, etc.)
-  const paras = container.querySelectorAll('p');
+  // 7. Standardize bold section labels (VERSE 1, CHORUS, BRIDGE, etc.) and preserve
+  // intentional blank spacer paragraphs (<p><br></p>) between content stanzas.
+  const paras = Array.from(container.querySelectorAll('p'));
+  const isSpacerPara = (p: HTMLParagraphElement): boolean => {
+    const rawText = (p.textContent || '').replace(/\u00a0/g, ' ').trim();
+    return rawText.length === 0;
+  };
+
+  // Trim leading empty paragraphs
+  while (paras.length > 0 && isSpacerPara(paras[0])) {
+    paras[0].remove();
+    paras.shift();
+  }
+  // Trim trailing empty paragraphs
+  while (paras.length > 0 && isSpacerPara(paras[paras.length - 1])) {
+    paras[paras.length - 1].remove();
+    paras.pop();
+  }
+
+  let consecutiveSpacers = 0;
   paras.forEach(p => {
     const rawText = (p.textContent || '').replace(/\u00a0/g, ' ').trim();
     if (!rawText) {
-      p.remove();
+      consecutiveSpacers++;
+      if (consecutiveSpacers > 2) {
+        p.remove();
+      } else {
+        // Normalize spacer paragraph to <p><br></p> so both frontend and EditSongModal render the blank line
+        p.innerHTML = '<br>';
+      }
       return;
     }
 
+    consecutiveSpacers = 0;
     if (SECTION_REGEX.test(rawText)) {
       const match = rawText.match(SECTION_REGEX);
       const cleanLabel = match ? match[1].toUpperCase() : rawText.toUpperCase();
